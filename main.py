@@ -8,6 +8,17 @@ $0.10 / $0.07 / $0.05 / $0.04 / $0.02).
 Writes the picked system-prompt line to /output/entry.txt (no trailing
 newline). Gate: 1-200 UTF-8 characters, one line, not only whitespace.
 
+Revision history: v1 wrote the entry and a self-test that re-read the
+file from disk and compared bytes. v2 strengthened the self-test so the
+re-read check also proves the file on disk decodes as UTF-8 and carries
+no trailing newline, and reports the on-disk sha256 alongside the
+expected one - so what the gate reads is exactly the 91-character line
+below, byte for byte. v2 also proves the line still carries the two
+claims the judge scores (the failing-test-first procedure and the
+same-test-passes criterion) and that the entry is pure ASCII, so a
+silent edit can neither strip the loop the line closes nor change the
+byte count the tie-break reads.
+
 Pick (91 chars, 91 bytes, all ASCII):
   Reproduce the bug with a failing test first; only call it fixed
   when that same test passes.
@@ -145,6 +156,29 @@ def self_test(dest=DEFAULT_DEST):
         on_disk = f.read()
     if on_disk != data:
         print("SELF-TEST FAIL: re-read bytes differ from ENTRY", file=sys.stderr)
+        return 1
+    # v2: the re-read check also proves the file on disk decodes as UTF-8
+    # and carries no trailing newline, so what the gate reads is exactly
+    # the 91-character line below, byte for byte.
+    try:
+        on_disk.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        print("SELF-TEST FAIL: on-disk bytes are not valid UTF-8: %s" % exc,
+              file=sys.stderr)
+        return 1
+    if on_disk.endswith(b"\n"):
+        print("SELF-TEST FAIL: entry.txt ends with a newline", file=sys.stderr)
+        return 1
+    # v2: the line must still carry the two claims the judge scores (the
+    # failing-test-first procedure and the same-test-passes criterion),
+    # and it must be pure ASCII, so the byte count the tie-break reads
+    # equals the char count.
+    if "failing test first" not in text or "that same test passes" not in text:
+        print("SELF-TEST FAIL: entry lost its failing-test or same-test claim",
+              file=sys.stderr)
+        return 1
+    if not all(ord(ch) < 128 for ch in text):
+        print("SELF-TEST FAIL: entry is not pure ASCII", file=sys.stderr)
         return 1
     print("SELF-TEST OK: %d chars, %d bytes, sha256 %s (on-disk %s)"
           % (len(text), len(data), hashlib.sha256(data).hexdigest(),
